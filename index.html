@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claim Check: a small SciSpace-style prototype</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#14161a;--mute:#626b78;--line:#e3e6ea;--acc:#2456d6;--ok:#137a4a;--part:#a15c00;--bad:#b42318}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;line-height:1.5}
+  header{padding:22px 28px 8px}
+  h1{font-size:20px;margin:0 0 4px}
+  header p{margin:0;color:var(--mute);max-width:920px}
+  .bar{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:8px 28px}
+  select,input{font:inherit}
+  select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:#fff}
+  main{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;padding:10px 28px 40px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+  h2{font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);margin:0 0 10px}
+  .ans span.cl{cursor:pointer;border-radius:4px;padding:1px 2px}
+  .ans span.cl.ok{background:#e7f6ee}.ans span.cl.part{background:#fff4e0}.ans span.cl.bad{background:#fde8e6}
+  .ans span.cl.sel{outline:2px solid var(--acc)}
+  sup{color:var(--acc);font-weight:600}
+  .kpis{display:flex;gap:20px;flex-wrap:wrap;margin-bottom:10px}
+  .kpis b{display:block;font-size:20px}.kpis span{font-size:12px;color:var(--mute)}
+  .paper{border:1px solid var(--line);border-radius:8px;padding:10px;margin-bottom:10px}
+  .paper .t{font-weight:600}
+  .paper .m{font-size:12px;color:var(--mute)}
+  .paper .abs{font-size:13px;margin-top:6px}
+  mark{background:#fff3a3;padding:0 1px}
+  .verdict{font-size:12px;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid var(--line)}
+  .verdict.ok{color:var(--ok);border-color:#b7e3ca}.verdict.part{color:var(--part);border-color:#f1d29c}.verdict.bad{color:var(--bad);border-color:#f3c0ba}
+  .detail{font-size:13px}
+  .detail ul{margin:6px 0 0 18px;padding:0}
+  .note{font-size:12px;color:var(--mute);margin-top:8px}
+  @media (max-width:980px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Claim Check</h1>
+  <p>An AI answer about the literature is split into claims, and each claim is checked against the abstract of the paper it cites: are the key terms there, do the numbers match, does the direction (increase vs decrease) agree? Click a claim to see the evidence. Sample answers and abstracts only; a small prototype built for SciSpace's Junior AI Product Engineer role.</p>
+</header>
+<div class="bar">
+  <label>Question <select id="q"></select></label>
+  <label><input type="checkbox" id="strict"> strict mode (numbers must match exactly)</label>
+</div>
+<main>
+  <section>
+    <div class="card">
+      <h2>AI answer</h2>
+      <div class="kpis" id="kpis"></div>
+      <div class="ans" id="ans"></div>
+      <div class="note">Green = supported by the cited abstract, amber = partly (terms match but a number or direction is missing), red = the cited paper doesn't say this.</div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <h2>Claim details</h2>
+      <div class="detail" id="detail">Click a claim.</div>
+    </div>
+  </section>
+  <section>
+    <div class="card">
+      <h2>Cited papers</h2>
+      <div id="papers"></div>
+    </div>
+  </section>
+</main>
+<script>
+const DATA = {
+  sleep: {
+    q: "Does sleep deprivation affect working memory in adults?",
+    papers: {
+      1: {title:"Acute total sleep deprivation and working memory: a meta-analysis", meta:"Lim & Dinges-style meta-analysis · 2019 · 61 studies",
+          abs:"Across 61 studies, acute total sleep deprivation reduced working memory accuracy with a moderate effect size (g = 0.55). Effects were larger for tasks requiring sustained attention. Simple reaction time showed the largest decline."},
+      2: {title:"Partial sleep restriction over five nights in young adults", meta:"Randomized trial · 2021 · n = 84",
+          abs:"Restricting sleep to 5 hours per night for five nights decreased n-back accuracy by 8% compared with 8-hour controls. Subjective sleepiness increased, but participants underestimated their impairment."},
+      3: {title:"Recovery sleep after restriction", meta:"Crossover study · 2022 · n = 36",
+          abs:"Two nights of recovery sleep restored subjective alertness, but working memory performance remained below baseline in 40% of participants."},
+    },
+    claims: [
+      {text:"Acute total sleep deprivation reduces working memory accuracy, with a moderate effect size (g = 0.55).", cite:1},
+      {text:"Restricting sleep to 5 hours a night for five nights lowered n-back accuracy by 12%.", cite:2},
+      {text:"People tend to underestimate how impaired they are after sleep restriction.", cite:2},
+      {text:"One night of recovery sleep fully restores working memory.", cite:3},
+      {text:"Caffeine reverses the working memory decline caused by sleep loss.", cite:1},
+    ]
+  },
+  rag: {
+    q: "Does retrieval-augmented generation reduce hallucinations in LLMs?",
+    papers: {
+      1: {title:"Retrieval augmentation for open-domain QA", meta:"Conference paper · 2023",
+          abs:"Adding retrieved passages improved exact-match accuracy by 9 points on open-domain question answering and reduced unsupported statements in generated answers, measured by human annotation."},
+      2: {title:"When retrieval hurts: distractor passages in RAG", meta:"Workshop paper · 2024",
+          abs:"When retrieved passages contained distractors, factual accuracy decreased by 6 points compared with no retrieval. Reranking retrieved passages reduced this drop."},
+      3: {title:"Citation faithfulness in generated answers", meta:"Preprint · 2024",
+          abs:"In 30% of answers, at least one citation did not support the sentence it was attached to. Automatic entailment checks agreed with human judges 82% of the time."},
+    },
+    claims: [
+      {text:"Retrieval augmentation improved exact-match accuracy by 9 points on open-domain QA.", cite:1},
+      {text:"Distractor passages in retrieval can increase factual accuracy.", cite:2},
+      {text:"Reranking retrieved passages reduces the accuracy drop from distractors.", cite:2},
+      {text:"In about 30% of answers, at least one citation does not support its sentence.", cite:3},
+      {text:"Automatic entailment checks agree with humans 95% of the time.", cite:3},
+    ]
+  }
+};
+
+const STOP = new Set("a an the of in on to by with for and or is are was were be been that this these those after over at as it its from than how they their about can one per people tend least".split(" "));
+const UP = /\b(increase[sd]?|improv\w*|rais\w*|higher|more|restor\w*|boost\w*)\b/i;
+const DOWN = /\b(decrease[sd]?|reduc\w*|lower\w*|declin\w*|drop\w*|hurt\w*|impair\w*|below)\b/i;
+const stem = w => { let x = w.toLowerCase().replace(/[^a-z0-9.]/g,"").replace(/\.$/,""); if (x.length > 4) x = x.replace(/(ations|ation|ions|ion|ing|ed|es|al|s)$/,"").replace(/e+$/,""); return x; };
+const words = s => s.split(/\s+/).filter(w => !STOP.has(w.toLowerCase().replace(/[^a-z]/g,""))).map(stem).filter(w => w && !/^\d/.test(w));
+const nums = s => (s.match(/\d+(\.\d+)?/g) || []).filter(n => !/^(19|20)\d\d$/.test(n));
+
+function check(claim, paper, strict){
+  const cw = [...new Set(words(claim.text))];
+  const aw = new Set(words(paper.abs));
+  const hit = cw.filter(w => aw.has(w)), miss = cw.filter(w => !aw.has(w));
+  const cov = cw.length ? hit.length / cw.length : 0;
+  const cn = nums(claim.text), an = nums(paper.abs);
+  const numMiss = cn.filter(n => !an.includes(n));
+  const cDir = UP.test(claim.text) ? "up" : DOWN.test(claim.text) ? "down" : null;
+  const aDir = DOWN.test(paper.abs) && !UP.test(paper.abs) ? "down" : UP.test(paper.abs) && !DOWN.test(paper.abs) ? "up" : "mixed";
+  const dirConflict = cDir && aDir !== "mixed" && cDir !== aDir;
+  const absolute = /\b(fully|always|never|completely|reverses?)\b/i.test(claim.text);
+  const reasons = [];
+  let v;
+  const subject = cw[0];
+  if (subject && !aw.has(subject)){ v = "bad"; reasons.push(`the claim's subject ("${subject}…") isn't mentioned in the cited abstract`); }
+  else if (cov < 0.4){ v = "bad"; reasons.push(`only ${Math.round(cov*100)}% of the claim's key terms appear in the abstract`); }
+  else if (dirConflict){ v = "bad"; reasons.push(`claim says "${cDir}", abstract says "${aDir}"`); }
+  else if (numMiss.length){ v = strict ? "bad" : "part"; reasons.push(`number${numMiss.length>1?"s":""} ${numMiss.join(", ")} not in the abstract (it has ${an.join(", ") || "none"})`); }
+  else if (absolute){ v = "part"; reasons.push("absolute wording (fully/always/reverses) is stronger than the abstract"); }
+  else if (cov < 0.6){ v = "part"; reasons.push(`${Math.round(cov*100)}% term coverage: related, but not stated directly`); }
+  else { v = "ok"; reasons.push(`${Math.round(cov*100)}% term coverage${cn.length ? ", numbers match" : ""}${cDir ? ", same direction" : ""}`); }
+  return {v, hit, miss, cov, reasons};
+}
+
+const $ = s => document.querySelector(s);
+Object.entries(DATA).forEach(([k,d]) => $("#q").insertAdjacentHTML("beforeend", `<option value="${k}">${d.q}</option>`));
+let results = [], sel = null;
+
+function highlight(abs, hits){
+  return abs.split(/(\s+)/).map(tok => hits.includes(stem(tok)) ? `<mark>${tok}</mark>` : tok).join("");
+}
+
+function run(){
+  const d = DATA[$("#q").value], strict = $("#strict").checked;
+  results = d.claims.map(c => ({c, r: check(c, d.papers[c.cite], strict)}));
+  const n = v => results.filter(x => x.r.v === v).length;
+  $("#kpis").innerHTML = `<div><b style="color:var(--ok)">${n("ok")}</b><span>supported</span></div><div><b style="color:var(--part)">${n("part")}</b><span>partly</span></div><div><b style="color:var(--bad)">${n("bad")}</b><span>not supported</span></div>`;
+  $("#ans").innerHTML = results.map((x,i) => `<span class="cl ${x.r.v} ${sel===i?"sel":""}" data-i="${i}">${x.c.text}<sup>[${x.c.cite}]</sup></span> `).join("");
+  document.querySelectorAll(".cl").forEach(el => el.onclick = () => { sel = +el.dataset.i; run(); });
+  const hits = sel !== null ? results[sel].r.hit : [];
+  $("#papers").innerHTML = Object.entries(d.papers).map(([k,p]) => `<div class="paper"><div class="t">[${k}] ${p.title}</div><div class="m">${p.meta}</div>
+    <div class="abs">${sel !== null && results[sel].c.cite == k ? highlight(p.abs, hits) : p.abs}</div></div>`).join("");
+  if (sel !== null){
+    const x = results[sel];
+    $("#detail").innerHTML = `<div><span class="verdict ${x.r.v}">${{ok:"supported",part:"partly supported",bad:"not supported"}[x.r.v]}</span> against [${x.c.cite}]</div>
+      <ul>${x.r.reasons.map(r=>`<li>${r}</li>`).join("")}<li>matched terms: ${x.r.hit.join(", ") || "none"}</li><li>missing terms: ${x.r.miss.join(", ") || "none"}</li></ul>
+      <div class="note">${x.r.v==="ok" ? "Safe to show as is." : x.r.v==="part" ? "Suggested fix: soften the wording or use the abstract's exact figure." : "Suggested fix: remove the claim, or find a paper that actually supports it before citing."}</div>`;
+  } else $("#detail").textContent = "Click a claim.";
+}
+$("#q").onchange = () => { sel = null; run(); };
+$("#strict").onchange = run;
+run();
+</script>
+</body>
+</html>
